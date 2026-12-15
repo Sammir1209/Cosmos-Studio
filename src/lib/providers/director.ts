@@ -44,7 +44,7 @@ export class GeminiDirectorAdapter implements DirectorProvider {
     }
 
     const ai = new GoogleGenAI({ apiKey });
-    const model = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
+    const model = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
 
     const transcriptText = input.transcript
       .map(

@@ -55,46 +55,44 @@ export class GeminiImageAdapter implements ImageGenProvider {
     }
 
     const ai = new GoogleGenAI({ apiKey });
+    const candidateModels = [
+      process.env.GEMINI_IMAGE_MODEL?.trim() || 'gemini-3.1-flash-image',
+      'gemini-nano-banana-2.1',
+      'gemini-2.5-flash-image',
+    ];
 
-    // Try Imagen 4 first; if unavailable for the key tier, fallback to Gemini Flash Image via generateContent
-    try {
-      const response = await ai.models.generateImages({
-        model: process.env.GEMINI_IMAGE_MODEL?.trim() || 'imagen-4.0-generate-001',
-        prompt: req.prompt,
-        config: {
-          numberOfImages: 1,
-          aspectRatio: req.aspectRatio ?? '16:9',
-        },
-      });
-      const imageBytes = response.generatedImages?.[0]?.image?.imageBytes;
-      if (imageBytes) {
-        return saveGeneratedImage(req.projectId, req.sceneId, imageBytes, 'imagen-4');
-      }
-    } catch {
-      // Fall through to Gemini native image generation
-    }
+    let lastError: unknown;
+    for (const modelName of candidateModels) {
+      try {
+        const result = await ai.models.generateContent({
+          model: modelName,
+          contents: req.prompt,
+          config: {
+            responseModalities: ['IMAGE'],
+          },
+        });
 
-    const fallback = await ai.models.generateContent({
-      model: 'gemini-2.5-flash-image',
-      contents: req.prompt,
-      config: {
-        responseModalities: ['IMAGE'],
-      },
-    });
-
-    const parts = fallback.candidates?.[0]?.content?.parts ?? [];
-    for (const part of parts) {
-      if (part.inlineData?.data) {
-        return saveGeneratedImage(
-          req.projectId,
-          req.sceneId,
-          part.inlineData.data,
-          'gemini-2.5-flash-image'
-        );
+        const parts = result.candidates?.[0]?.content?.parts ?? [];
+        for (const part of parts) {
+          if (part.inlineData?.data) {
+            return saveGeneratedImage(
+              req.projectId,
+              req.sceneId,
+              part.inlineData.data,
+              modelName
+            );
+          }
+        }
+      } catch (err) {
+        lastError = err;
       }
     }
 
-    throw new Error('El proveedor Gemini no devolvió datos de imagen.');
+    throw new Error(
+      lastError instanceof Error
+        ? lastError.message
+        : 'El proveedor Gemini no devolvió datos de imagen.'
+    );
   }
 }
 

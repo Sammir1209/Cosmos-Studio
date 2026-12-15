@@ -10,7 +10,7 @@ export function getProviderHealth(): ProviderHealth {
   return {
     gemini: {
       configured: geminiConfigured,
-      model: process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash',
+      model: process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite',
       capabilities: ['AI Video Director', 'Transcripción + Diarización', 'Generación Visual'],
     },
     openai: {
