@@ -32,8 +32,30 @@ export function AudioStudio({
   const [speakerLabel, setSpeakerLabel] = useState('Narrador 1');
   const [offsetSeconds, setOffsetSeconds] = useState(0);
   const [uploading, setUploading] = useState(false);
+  const [splittingTrackId, setSplittingTrackId] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [savingTranscript, setSavingTranscript] = useState(false);
+
+  async function handleSplitBySilence(trackId: string) {
+    setUploadError(null);
+    setSplittingTrackId(trackId);
+    try {
+      const res = await fetch(`/api/projects/${project.id}/audio/split`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ trackId, minSilenceSeconds: 1.8, replaceOriginal: true }),
+      });
+      const data = (await res.json()) as { project?: Project; error?: string };
+      if (!res.ok || !data.project) {
+        throw new Error(data.error || 'Error al recortar audio por pausas');
+      }
+      onProjectUpdate(data.project);
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Error al recortar por pausas');
+    } finally {
+      setSplittingTrackId(null);
+    }
+  }
 
   async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -234,7 +256,27 @@ export function AudioStudio({
                       </p>
                     </div>
                   </div>
-                  <Badge tone="sky">Pista Original</Badge>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={splittingTrackId === track.id}
+                      onClick={() => void handleSplitBySilence(track.id)}
+                    >
+                      {splittingTrackId === track.id ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          Recortando...
+                        </>
+                      ) : (
+                        <>
+                          <Scissors className="h-3.5 w-3.5 text-sky-400" />
+                          Recortar por pausas
+                        </>
+                      )}
+                    </Button>
+                    <Badge tone="sky">Pista Original</Badge>
+                  </div>
                 </div>
 
                 {/* Waveform visualization */}
