@@ -17,8 +17,8 @@ export const RemotionRoot: React.FC = () => {
     <Composition
       id="CosmosVideo"
       component={CosmosVideo as unknown as React.ComponentType<Record<string, unknown>>}
-      durationInFrames={Math.max(30, Math.round(seed.target_duration_seconds * seed.fps))}
-      fps={seed.fps}
+      durationInFrames={Math.max(60, Math.round(seed.target_duration_seconds * 60))}
+      fps={60}
       width={1920}
       height={1080}
       defaultProps={defaultProps as unknown as Record<string, unknown>}

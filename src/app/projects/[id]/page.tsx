@@ -43,8 +43,31 @@ export default function ProjectWorkspacePage() {
   }, [projectId]);
 
   useEffect(() => {
-    void fetchProject();
-  }, [fetchProject]);
+    let cancelled = false;
+    async function loadInitialProject() {
+      const res = await fetch(`/api/projects/${projectId}`);
+      if (!cancelled && res.ok) {
+        const data = (await res.json()) as { project: Project };
+        setProject(data.project);
+      }
+      if (!cancelled) {
+        setLoading(false);
+        const initialJobId = new URLSearchParams(window.location.search).get('jobId');
+        if (initialJobId) {
+          const jobRes = await fetch(`/api/jobs/${encodeURIComponent(initialJobId)}`);
+          if (!cancelled && jobRes.ok) {
+            const jobData = (await jobRes.json()) as { job: JobRecord };
+            setActiveJob(jobData.job);
+          }
+          window.history.replaceState({}, '', `/projects/${projectId}`);
+        }
+      }
+    }
+    void loadInitialProject();
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId]);
 
   useEffect(() => {
     if (!activeJob) return;
@@ -196,7 +219,12 @@ export default function ProjectWorkspacePage() {
         )}
 
         {tab === 'editor' && (
-          <TimelineEditor project={project} onProjectUpdate={setProject} />
+          <TimelineEditor
+            project={project}
+            onProjectUpdate={setProject}
+            onStartJob={handleStartJob}
+            busyJob={busyJob}
+          />
         )}
 
         {tab === 'export' && (

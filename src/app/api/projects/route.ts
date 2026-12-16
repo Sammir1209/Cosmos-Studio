@@ -28,7 +28,7 @@ export async function POST(req: Request) {
       narrator_count: parsed.narrator_count,
       resolution: parsed.resolution,
       format: parsed.format,
-      fps: 30,
+      fps: parsed.fps ?? 60,
       phase: 'draft',
       audio_tracks: [],
       transcript: [],

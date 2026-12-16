@@ -43,7 +43,7 @@ export function ExportPanel({ project, activeJob, onStartRender }: ExportPanelPr
             ) : (
               <>
                 <Play className="h-4 w-4" />
-                Exportar MP4 1080p
+                Exportar MP4 ({project.fps || 60} FPS)
               </>
             )}
           </Button>

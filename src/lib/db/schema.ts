@@ -15,7 +15,7 @@ export const projectsTable = sqliteTable('projects', {
   narratorCount: integer('narrator_count').notNull().default(2),
   resolution: text('resolution').notNull().default('1920x1080'),
   format: text('format').notNull().default('landscape-16-9'),
-  fps: integer('fps').notNull().default(30),
+  fps: integer('fps').notNull().default(60),
   phase: text('phase').notNull().default('draft'),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
@@ -58,6 +58,7 @@ export const transcriptSegmentsTable = sqliteTable(
     text: text('text').notNull(),
     pauseAfterSeconds: real('pause_after_seconds').notNull().default(0),
     sectionType: text('section_type'),
+    wordTimingsJson: text('word_timings_json'),
     sortOrder: integer('sort_order').notNull().default(0),
   },
   (t) => [index('idx_transcript_project').on(t.projectId)]
@@ -86,6 +87,7 @@ export const storyboardScenesTable = sqliteTable(
     audioSegmentReference: text('audio_segment_reference').notNull(),
     imageUrl: text('image_url'),
     status: text('status').notNull().default('pending'),
+    visualSpecJson: text('visual_spec_json'),
   },
   (t) => [index('idx_storyboard_project').on(t.projectId)]
 );

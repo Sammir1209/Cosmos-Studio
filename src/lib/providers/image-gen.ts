@@ -1,6 +1,10 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { GoogleGenAI } from '@google/genai';
+import {
+  callGeminiWithFallback,
+  getImageFallbackModels,
+} from '@/lib/providers/gemini-client';
 import { getProjectMediaDir, sanitizeId } from '@/lib/storage/project-store';
 
 export interface ImageGenRequest {
@@ -55,44 +59,41 @@ export class GeminiImageAdapter implements ImageGenProvider {
     }
 
     const ai = new GoogleGenAI({ apiKey });
-    const candidateModels = [
-      process.env.GEMINI_IMAGE_MODEL?.trim() || 'gemini-3.1-flash-image',
-      'gemini-nano-banana-2.1',
-      'gemini-2.5-flash-image',
-    ];
 
-    let lastError: unknown;
-    for (const modelName of candidateModels) {
-      try {
-        const result = await ai.models.generateContent({
-          model: modelName,
-          contents: req.prompt,
-          config: {
-            responseModalities: ['IMAGE'],
-          },
-        });
+    try {
+      const { result } = await callGeminiWithFallback({
+        models: getImageFallbackModels(),
+        purpose: 'image',
+        run: async (modelName) => {
+          const response = await ai.models.generateContent({
+            model: modelName,
+            contents: req.prompt,
+            config: {
+              responseModalities: ['IMAGE'],
+            },
+          });
 
-        const parts = result.candidates?.[0]?.content?.parts ?? [];
-        for (const part of parts) {
-          if (part.inlineData?.data) {
-            return saveGeneratedImage(
-              req.projectId,
-              req.sceneId,
-              part.inlineData.data,
-              modelName
-            );
+          const parts = response.candidates?.[0]?.content?.parts ?? [];
+          for (const part of parts) {
+            if (part.inlineData?.data) {
+              return saveGeneratedImage(
+                req.projectId,
+                req.sceneId,
+                part.inlineData.data,
+                modelName
+              );
+            }
           }
-        }
-      } catch (err) {
-        lastError = err;
+          throw new Error(`El modelo ${modelName} no devolvió datos de imagen.`);
+        },
+      });
+      return result;
+    } catch (err) {
+      if (process.env.OPENAI_API_KEY?.trim()) {
+        return new OpenAIImageAdapter().generate(req);
       }
+      throw err;
     }
-
-    throw new Error(
-      lastError instanceof Error
-        ? lastError.message
-        : 'El proveedor Gemini no devolvió datos de imagen.'
-    );
   }
 }
 

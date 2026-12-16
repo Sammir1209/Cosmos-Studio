@@ -12,6 +12,7 @@ import {
 import { createEstrellaDeBelenSeed, ESTRELLA_DE_BELEN_PROJECT_ID } from '@/lib/seed/estrella-de-belen';
 import {
   ProjectSchema,
+  SceneVisualSpecSchema,
   type AudioTrack,
   type Project,
   type RenderOutput,
@@ -108,6 +109,9 @@ function hydrateProject(projectId: string): Project | null {
     text: s.text,
     pause_after_seconds: s.pauseAfterSeconds,
     section_type: (s.sectionType as TranscriptSegment['section_type']) ?? undefined,
+    word_timings: s.wordTimingsJson
+      ? (JSON.parse(s.wordTimingsJson) as TranscriptSegment['word_timings'])
+      : undefined,
   }));
 
   const storyboard: StoryboardScene[] = sceneRows.map((sc) => ({
@@ -127,6 +131,9 @@ function hydrateProject(projectId: string): Project | null {
     audio_segment_reference: sc.audioSegmentReference,
     image_url: sc.imageUrl ?? null,
     status: sc.status as StoryboardScene['status'],
+    visual_spec: sc.visualSpecJson
+      ? SceneVisualSpecSchema.parse(JSON.parse(sc.visualSpecJson))
+      : undefined,
   }));
 
   const render_output: RenderOutput | null = renderRow
@@ -174,6 +181,19 @@ export async function ensureSeedProject(): Promise<void> {
   if (!existing) {
     const seed = createEstrellaDeBelenSeed();
     await saveProject(seed);
+  } else {
+    const current = hydrateProject(ESTRELLA_DE_BELEN_PROJECT_ID);
+    if (current && current.storyboard.some((s) => !s.visual_spec)) {
+      const seed = createEstrellaDeBelenSeed();
+      const seedById = new Map(seed.storyboard.map((s) => [s.scene_id, s]));
+      await saveProject({
+        ...current,
+        storyboard: current.storyboard.map((sc) => ({
+          ...sc,
+          visual_spec: sc.visual_spec ?? seedById.get(sc.scene_id)?.visual_spec,
+        })),
+      });
+    }
   }
 }
 
@@ -275,6 +295,7 @@ export async function saveProject(project: Project): Promise<Project> {
           text: seg.text,
           pauseAfterSeconds: seg.pause_after_seconds,
           sectionType: seg.section_type ?? null,
+          wordTimingsJson: seg.word_timings ? JSON.stringify(seg.word_timings) : null,
           sortOrder: idx,
         })
         .run();
@@ -302,6 +323,7 @@ export async function saveProject(project: Project): Promise<Project> {
           audioSegmentReference: scene.audio_segment_reference,
           imageUrl: scene.image_url,
           status: scene.status,
+          visualSpecJson: scene.visual_spec ? JSON.stringify(scene.visual_spec) : null,
         })
         .run();
     }

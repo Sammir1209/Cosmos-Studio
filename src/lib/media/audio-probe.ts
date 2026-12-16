@@ -94,6 +94,176 @@ export interface SpeechClip {
   waveformPeaks: number[];
 }
 
+export interface AudioSliceRange {
+  startSeconds: number;
+  endSeconds: number;
+  suffix?: string;
+}
+
+/**
+ * Convierte grabaciones del navegador (.webm/.ogg) a MP3 estándar (192 kbps)
+ * para garantizar duración exacta con ffprobe y compatibilidad total en Gemini y Remotion.
+ */
+export async function convertAudioToMp3(inputPath: string, outputPath: string): Promise<void> {
+  if (!ffmpegPath) {
+    throw new Error('ffmpeg-static no está disponible para convertir el audio.');
+  }
+
+  await execFileAsync(ffmpegPath, [
+    '-y',
+    '-i',
+    inputPath,
+    '-vn',
+    '-ar',
+    '48000',
+    '-ac',
+    '2',
+    '-acodec',
+    'libmp3lame',
+    '-b:a',
+    '192k',
+    outputPath,
+  ]);
+}
+
+/**
+ * Normaliza una pista TTS/voz a MP3 CBR 48kHz estandarizando encabezados de búsqueda
+ * y recortando únicamente silencio muerto al final sin desplazar t=0.00s.
+ */
+export async function normalizeSpeechMp3(inputPath: string, outputPath: string): Promise<void> {
+  if (!ffmpegPath) {
+    await fs.copyFile(inputPath, outputPath);
+    return;
+  }
+
+  await execFileAsync(ffmpegPath, [
+    '-y',
+    '-i',
+    inputPath,
+    '-vn',
+    '-af',
+    'areverse,silenceremove=start_periods=1:start_duration=0.08:start_threshold=-48dB,areverse',
+    '-ar',
+    '48000',
+    '-ac',
+    '2',
+    '-acodec',
+    'libmp3lame',
+    '-b:a',
+    '192k',
+    outputPath,
+  ]);
+}
+
+async function exportClipsFromRanges(
+  inputPath: string,
+  outputDir: string,
+  baseName: string,
+  ranges: AudioSliceRange[]
+): Promise<SpeechClip[]> {
+  if (!ffmpegPath) {
+    throw new Error('ffmpeg-static no está disponible para recortar el audio.');
+  }
+
+  await fs.mkdir(outputDir, { recursive: true });
+  const clips: SpeechClip[] = [];
+
+  for (let i = 0; i < ranges.length; i++) {
+    const range = ranges[i];
+    const start = Math.max(0, Number(range.startSeconds.toFixed(2)));
+    const duration = Math.max(0.35, Number((range.endSeconds - start).toFixed(2)));
+    const suffix = range.suffix ? `-${range.suffix.replace(/[^a-zA-Z0-9_-]/g, '')}` : `-clip-${i + 1}`;
+    const fileName = `${baseName}${suffix}.mp3`;
+    const localPath = path.join(outputDir, fileName);
+
+    await execFileAsync(ffmpegPath, [
+      '-y',
+      '-ss',
+      String(start),
+      '-t',
+      String(duration),
+      '-i',
+      inputPath,
+      '-vn',
+      '-acodec',
+      'libmp3lame',
+      '-b:a',
+      '192k',
+      localPath,
+    ]);
+
+    const stat = await fs.stat(localPath);
+    const clipProbe = await probeAudioFile(localPath);
+    clips.push({
+      index: i + 1,
+      startSeconds: start,
+      endSeconds: Number((start + clipProbe.durationSeconds).toFixed(2)),
+      durationSeconds: clipProbe.durationSeconds,
+      fileName,
+      localPath,
+      sizeBytes: stat.size,
+      waveformPeaks: clipProbe.waveformPeaks,
+    });
+  }
+
+  return clips;
+}
+
+/**
+ * Ajusta los rangos de corte respetando el punto medio entre frases vecinas
+ * para evitar que dos clips invadan sus bordes al hablar rápido.
+ */
+export function clampSliceRanges(
+  ranges: AudioSliceRange[],
+  totalDurationSeconds: number,
+  paddingSeconds = 0.08
+): AudioSliceRange[] {
+  const maxDur = Math.max(0.5, totalDurationSeconds);
+  const sorted = [...ranges].sort((a, b) => a.startSeconds - b.startSeconds);
+
+  return sorted.map((r, idx) => {
+    const prevEnd = idx > 0 ? Math.min(maxDur, sorted[idx - 1].endSeconds) : 0;
+    const nextStart =
+      idx < sorted.length - 1 ? Math.max(r.endSeconds, sorted[idx + 1].startSeconds) : maxDur;
+
+    const gapBefore = Math.max(0, r.startSeconds - prevEnd);
+    const gapAfter = Math.max(0, nextStart - r.endSeconds);
+    const leadPad = idx === 0 ? Math.min(paddingSeconds, r.startSeconds) : Math.min(paddingSeconds, gapBefore / 2);
+    const tailPad =
+      idx === sorted.length - 1
+        ? Math.min(paddingSeconds, Math.max(0, maxDur - r.endSeconds))
+        : Math.min(paddingSeconds, gapAfter / 2);
+
+    const start = Math.max(
+      idx > 0 ? prevEnd : 0,
+      Number((r.startSeconds - leadPad).toFixed(2))
+    );
+    const rawEnd = Math.min(maxDur, Number((r.endSeconds + tailPad).toFixed(2)));
+    const end = Math.min(maxDur, Math.max(start + 0.35, rawEnd));
+
+    return {
+      startSeconds: start,
+      endSeconds: end,
+      suffix: r.suffix,
+    };
+  });
+}
+
+/**
+ * Recorta un audio continuo en clips independientes según rangos temporales exactos (por ejemplo, de IA).
+ */
+export async function sliceAudioByRanges(
+  inputPath: string,
+  outputDir: string,
+  baseName: string,
+  ranges: AudioSliceRange[],
+  paddingSeconds = 0.08
+): Promise<SpeechClip[]> {
+  const probe = await probeAudioFile(inputPath);
+  const normalized = clampSliceRanges(ranges, probe.durationSeconds, paddingSeconds);
+  return exportClipsFromRanges(inputPath, outputDir, baseName, normalized);
+}
+
 /**
  * Detecta silencios largos en una grabación continua y recorta cada bloque de voz en un archivo MP3 independiente.
  */
@@ -148,64 +318,28 @@ export async function splitAudioBySilence(
   }
 
   // Convert silence intervals into speech intervals
-  const speechRanges: Array<{ start: number; end: number }> = [];
+  const speechRanges: AudioSliceRange[] = [];
   let cursor = 0;
 
   for (const s of silences) {
     if (s.start - cursor > 0.6) {
       speechRanges.push({
-        start: Math.max(0, Number((cursor - 0.15).toFixed(2))),
-        end: Math.min(totalDuration, Number((s.start + 0.2).toFixed(2))),
+        startSeconds: Math.max(0, Number((cursor - 0.15).toFixed(2))),
+        endSeconds: Math.min(totalDuration, Number((s.start + 0.2).toFixed(2))),
       });
     }
     cursor = Math.max(cursor, s.end);
   }
   if (totalDuration - cursor > 0.6) {
     speechRanges.push({
-      start: Math.max(0, Number((cursor - 0.15).toFixed(2))),
-      end: totalDuration,
+      startSeconds: Math.max(0, Number((cursor - 0.15).toFixed(2))),
+      endSeconds: totalDuration,
     });
   }
 
   if (speechRanges.length === 0) {
-    speechRanges.push({ start: 0, end: totalDuration });
+    speechRanges.push({ startSeconds: 0, endSeconds: totalDuration });
   }
 
-  const clips: SpeechClip[] = [];
-  for (let i = 0; i < speechRanges.length; i++) {
-    const range = speechRanges[i];
-    const duration = Math.max(0.5, Number((range.end - range.start).toFixed(2)));
-    const fileName = `${baseName}-clip-${i + 1}.mp3`;
-    const localPath = path.join(outputDir, fileName);
-
-    await execFileAsync(ffmpegPath, [
-      '-y',
-      '-ss',
-      String(range.start),
-      '-t',
-      String(duration),
-      '-i',
-      inputPath,
-      '-acodec',
-      'libmp3lame',
-      '-b:a',
-      '192k',
-      localPath,
-    ]);
-
-    const stat = await fs.stat(localPath);
-    const clipProbe = await probeAudioFile(localPath);
-    clips.push({
-      index: i + 1,
-      startSeconds: range.start,
-      endSeconds: range.end,
-      durationSeconds: clipProbe.durationSeconds,
-      fileName,
-      localPath,
-      sizeBytes: stat.size,
-      waveformPeaks: clipProbe.waveformPeaks,
-    });
-  }
-
-  return clips;
+  return exportClipsFromRanges(inputPath, outputDir, baseName, speechRanges);
 }

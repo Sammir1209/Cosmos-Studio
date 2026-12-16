@@ -47,6 +47,7 @@ export async function GET(
             'Accept-Ranges': 'bytes',
             'Content-Length': String(chunkSize),
             'Content-Type': contentType,
+            'Cache-Control': 'public, max-age=31536000, immutable',
           },
         });
       }
@@ -59,6 +60,7 @@ export async function GET(
         'Content-Length': String(stat.size),
         'Content-Type': contentType,
         'Accept-Ranges': 'bytes',
+        'Cache-Control': 'public, max-age=31536000, immutable',
       },
     });
   } catch (err) {

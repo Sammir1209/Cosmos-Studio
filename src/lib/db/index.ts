@@ -1,20 +1,20 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import Database from 'better-sqlite3';
-import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
+import { DatabaseSync } from 'node:sqlite';
+import { drizzleNodeSqlite, type NodeSQLiteDatabase } from './node-sqlite';
 import * as schema from './schema';
 
 const DATA_ROOT = path.resolve(process.cwd(), 'data');
 const DB_PATH = path.join(DATA_ROOT, 'cosmos.db');
 
 declare global {
-  var __cosmosDb: BetterSQLite3Database<typeof schema> | undefined;
-  var __cosmosSqlite: Database.Database | undefined;
+  var __cosmosDb: NodeSQLiteDatabase<typeof schema> | undefined;
+  var __cosmosSqlite: DatabaseSync | undefined;
 }
 
-function initializeTables(sqlite: Database.Database): void {
-  sqlite.pragma('journal_mode = WAL');
-  sqlite.pragma('foreign_keys = ON');
+function initializeTables(sqlite: DatabaseSync): void {
+  sqlite.exec('PRAGMA journal_mode = WAL;');
+  sqlite.exec('PRAGMA foreign_keys = ON;');
 
   sqlite.exec(`
     CREATE TABLE IF NOT EXISTS projects (
@@ -82,7 +82,8 @@ function initializeTables(sqlite: Database.Database): void {
       transition TEXT NOT NULL DEFAULT 'crossfade',
       audio_segment_reference TEXT NOT NULL,
       image_url TEXT,
-      status TEXT NOT NULL DEFAULT 'pending'
+      status TEXT NOT NULL DEFAULT 'pending',
+      visual_spec_json TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_storyboard_project ON storyboard_scenes(project_id);
 
@@ -113,18 +114,38 @@ function initializeTables(sqlite: Database.Database): void {
     );
     CREATE INDEX IF NOT EXISTS idx_jobs_project ON jobs(project_id);
   `);
+
+  const columns = sqlite
+    .prepare('PRAGMA table_info(storyboard_scenes)')
+    .all() as Array<{ name: string }>;
+  if (!columns.some((col) => col.name === 'visual_spec_json')) {
+    sqlite.exec('ALTER TABLE storyboard_scenes ADD COLUMN visual_spec_json TEXT;');
+  }
+
+  const transcriptCols = sqlite
+    .prepare('PRAGMA table_info(transcript_segments)')
+    .all() as Array<{ name: string }>;
+  if (!transcriptCols.some((col) => col.name === 'word_timings_json')) {
+    sqlite.exec('ALTER TABLE transcript_segments ADD COLUMN word_timings_json TEXT;');
+  }
+
+  const versionRow = sqlite.prepare('PRAGMA user_version').get() as { user_version: number } | undefined;
+  if ((versionRow?.user_version ?? 0) < 2) {
+    sqlite.exec('UPDATE projects SET fps = 60 WHERE fps = 30;');
+    sqlite.exec('PRAGMA user_version = 2;');
+  }
 }
 
-export function getDb(): BetterSQLite3Database<typeof schema> {
+export function getDb(): NodeSQLiteDatabase<typeof schema> {
   if (globalThis.__cosmosDb) {
     return globalThis.__cosmosDb;
   }
 
   fs.mkdirSync(DATA_ROOT, { recursive: true });
-  const sqlite = new Database(DB_PATH);
+  const sqlite = new DatabaseSync(DB_PATH);
   initializeTables(sqlite);
 
-  const db = drizzle(sqlite, { schema });
+  const db = drizzleNodeSqlite(sqlite, { schema });
   globalThis.__cosmosSqlite = sqlite;
   globalThis.__cosmosDb = db;
   return db;

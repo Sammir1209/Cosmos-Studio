@@ -38,6 +38,13 @@ export const AudioTrackSchema = z.object({
 });
 export type AudioTrack = z.infer<typeof AudioTrackSchema>;
 
+export const WordTimingSchema = z.object({
+  word: z.string(),
+  start: z.number().min(0),
+  end: z.number().min(0),
+});
+export type WordTiming = z.infer<typeof WordTimingSchema>;
+
 export const TranscriptSegmentSchema = z.object({
   id: z.string(),
   track_id: z.string(),
@@ -49,8 +56,65 @@ export const TranscriptSegmentSchema = z.object({
   section_type: z
     .enum(['introduction', 'development', 'scientific_explanation', 'conclusion'])
     .optional(),
+  word_timings: z.array(WordTimingSchema).optional(),
 });
 export type TranscriptSegment = z.infer<typeof TranscriptSegmentSchema>;
+
+export const AnimationPresetSchema = z.enum([
+  'night_walk_city',
+  'observatory_question',
+  'planet_conjunction',
+  'supernova_daylight',
+  'comet_chronicle',
+  'stellar_fusion',
+  'quantum_photons',
+  'stellar_fusion_quantum',
+  'cosmic_wonder_vs_ads',
+  'family_reflection',
+  'science_diagram',
+]);
+export type AnimationPreset = z.infer<typeof AnimationPresetSchema>;
+
+export const VisualBeatSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  subtitle: z.string().default(''),
+  curious_fact: z.string().optional(),
+  kind: z
+    .enum([
+      'walk',
+      'observatory',
+      'conjunction',
+      'supernova',
+      'comet',
+      'fusion',
+      'quantum',
+      'wonder_ads',
+      'family',
+      'diagram',
+    ])
+    .default('diagram'),
+  start_ratio: z.number().min(0).max(1).default(0),
+  end_ratio: z.number().min(0).max(1).default(1),
+});
+export type VisualBeat = z.infer<typeof VisualBeatSchema>;
+
+export const VisualEntitySchema = z.object({
+  label: z.string(),
+  kind: z.enum(['planet', 'star', 'person', 'atom', 'comet', 'card', 'circle']).default('circle'),
+  color: z.string().default('#38BDF8'),
+  sublabel: z.string().optional(),
+});
+export type VisualEntity = z.infer<typeof VisualEntitySchema>;
+
+export const SceneVisualSpecSchema = z.object({
+  preset: AnimationPresetSchema.default('science_diagram'),
+  backdrop: z.enum(['deep-cosmos', 'warm-night', 'nebula-violet', 'solar-core']).default('deep-cosmos'),
+  accent_color: z.string().default('#8B5CF6'),
+  beats: z.array(VisualBeatSchema).default([]),
+  entities: z.array(VisualEntitySchema).default([]),
+});
+export type SceneVisualSpec = z.infer<typeof SceneVisualSpecSchema>;
 
 export const StoryboardSceneSchema = z.object({
   scene_id: z.string(),
@@ -69,6 +133,7 @@ export const StoryboardSceneSchema = z.object({
   audio_segment_reference: z.string(),
   image_url: z.string().nullable().default(null),
   status: SceneStatusSchema.default('pending'),
+  visual_spec: SceneVisualSpecSchema.optional(),
 });
 export type StoryboardScene = z.infer<typeof StoryboardSceneSchema>;
 
@@ -93,7 +158,7 @@ export const ProjectSchema = z.object({
   narrator_count: z.number().int().min(1).max(6).default(2),
   resolution: VideoResolutionSchema.default('1920x1080'),
   format: VideoFormatSchema.default('landscape-16-9'),
-  fps: z.number().int().default(30),
+  fps: z.number().int().default(60),
   phase: ProjectPhaseSchema.default('draft'),
   audio_tracks: z.array(AudioTrackSchema).default([]),
   transcript: z.array(TranscriptSegmentSchema).default([]),
@@ -112,11 +177,29 @@ export const CreateProjectInputSchema = z.object({
   narrator_count: z.number().int().min(1).max(6).default(2),
   resolution: VideoResolutionSchema.default('1920x1080'),
   format: VideoFormatSchema.default('landscape-16-9'),
+  fps: z.number().int().min(24).max(120).default(60),
 });
 export type CreateProjectInput = z.infer<typeof CreateProjectInputSchema>;
 
-export type JobType = 'transcribe' | 'direct' | 'visuals' | 'render';
+export type JobType =
+  | 'story'
+  | 'transcribe'
+  | 'align'
+  | 'sync'
+  | 'tts'
+  | 'direct'
+  | 'visuals'
+  | 'render';
 export type JobState = 'queued' | 'running' | 'completed' | 'failed';
+
+export const StoryStyleSchema = z.enum([
+  'documentary',
+  'curiosities',
+  'storytelling',
+  'educational',
+  'debate',
+]);
+export type StoryStyle = z.infer<typeof StoryStyleSchema>;
 
 export interface JobRecord {
   id: string;
